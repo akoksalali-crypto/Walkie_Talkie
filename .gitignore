@@ -1,0 +1,13 @@
+bin/
+obj/
+publish/
+dist/
+.vs/
+*.user
+*.suo
+*.log
+settings.json
+groups.json
+messages.jsonl
+*.bin
+native/

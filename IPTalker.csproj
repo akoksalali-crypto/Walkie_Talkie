@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>IPTalker</AssemblyName>
+    <RootNamespace>IPTalker</RootNamespace>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(PkgWhisper_net_Runtime)\build\win-x64\ggml-base-whisper.dll" LogicalName="whisper-native/ggml-base-whisper.dll" />
+    <EmbeddedResource Include="$(PkgWhisper_net_Runtime)\build\win-x64\ggml-cpu-whisper.dll" LogicalName="whisper-native/ggml-cpu-whisper.dll" />
+    <EmbeddedResource Include="$(PkgWhisper_net_Runtime)\build\win-x64\ggml-whisper.dll" LogicalName="whisper-native/ggml-whisper.dll" />
+    <EmbeddedResource Include="$(PkgWhisper_net_Runtime)\build\win-x64\whisper.dll" LogicalName="whisper-native/whisper.dll" />
+  </ItemGroup>
+
+</Project>
