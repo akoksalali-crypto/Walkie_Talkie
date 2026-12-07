@@ -20,6 +20,7 @@ public sealed class NetworkDiscoveryService : IDisposable
 
     private readonly ConcurrentDictionary<Guid, PeerInfo> _peers = new();
     private readonly ConcurrentDictionary<Guid, RemoteHubClient> _hubRemoteClients = new();
+    private readonly ConcurrentDictionary<Guid, ChildHubPeer> _hubChildPeers = new();
     private readonly AudioCrypto _crypto;
 
     private UdpClient? _udpClient;
@@ -51,6 +52,19 @@ public sealed class NetworkDiscoveryService : IDisposable
         public DateTime LastSeenUtc { get; set; }
     }
 
+    private sealed class ChildHubPeer
+    {
+        public Guid DeviceId { get; set; }
+        public string DisplayName { get; set; } = string.Empty;
+        public string MachineName { get; set; } = string.Empty;
+        public string IpAddress { get; set; } = string.Empty;
+        public int AudioPort { get; set; } = 5001;
+        public bool IsHub { get; set; }
+        public Guid ViaHubId { get; set; }
+        public string RoomTag { get; set; } = "OPEN";
+        public DateTime LastSeenUtc { get; set; }
+    }
+
     private sealed class HubPeerDto
     {
         public Guid DeviceId { get; set; }
@@ -77,7 +91,19 @@ public sealed class NetworkDiscoveryService : IDisposable
         if (!_isHubEnabled)
         {
             _hubRemoteClients.Clear();
+            _hubChildPeers.Clear();
         }
+    }
+
+    public bool TryGetChildHubForPeer(Guid peerId, out Guid childHubId)
+    {
+        if (_hubChildPeers.TryGetValue(peerId, out var child))
+        {
+            childHubId = child.ViaHubId;
+            return true;
+        }
+        childHubId = Guid.Empty;
+        return false;
     }
 
     public void Start()
@@ -144,7 +170,7 @@ public sealed class NetworkDiscoveryService : IDisposable
     }
 
     /// <summary>
-    /// Returns all active local IPv4 addresses on physical/virtual LAN adapters (excluding loopback and tunnel).
+    /// Returns all active local IPv4 addresses on physical/virtual LAN and Tailscale adapters (excluding loopback).
     /// </summary>
     public static IReadOnlyList<string> GetLocalLanIps()
     {
@@ -155,16 +181,20 @@ public sealed class NetworkDiscoveryService : IDisposable
             {
                 if (ni.OperationalStatus != OperationalStatus.Up)
                     continue;
-                if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
+                if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback)
                     continue;
 
                 var props = ni.GetIPProperties();
                 foreach (var ua in props.UnicastAddresses)
                 {
-                    if (ua.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ua.Address))
-                    {
-                        list.Add(ua.Address.ToString());
-                    }
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(ua.Address))
+                        continue;
+
+                    // Include standard non-tunnel adapters plus Tailscale/CGNAT (100.64.0.0/10) tunnel adapters
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel && !IsCgnatAddress(ua.Address))
+                        continue;
+
+                    list.Add(ua.Address.ToString());
                 }
             }
         }
@@ -173,6 +203,12 @@ public sealed class NetworkDiscoveryService : IDisposable
             // Ignore enumeration errors
         }
         return list.Distinct().ToList();
+    }
+
+    private static bool IsCgnatAddress(IPAddress address)
+    {
+        var bytes = address.GetAddressBytes();
+        return bytes.Length == 4 && bytes[0] == 100 && bytes[1] >= 64 && bytes[1] <= 127;
     }
 
     private async Task ReceiveLoopAsync(CancellationToken token)
@@ -234,6 +270,9 @@ public sealed class NetworkDiscoveryService : IDisposable
             case "HUB_PEERS":
                 HandleHubPeers(parts, senderId, remoteEndPoint);
                 break;
+            case "HUB_UPLINK_PEERS":
+                HandleHubUplinkPeers(parts, senderId);
+                break;
         }
     }
 
@@ -272,6 +311,18 @@ public sealed class NetworkDiscoveryService : IDisposable
         bool changed = _peers.TryRemove(senderId, out _);
         if (_hubRemoteClients.TryRemove(senderId, out _))
             changed = true;
+        if (_hubChildPeers.TryRemove(senderId, out _))
+            changed = true;
+
+        foreach (var kvp in _hubChildPeers)
+        {
+            if (kvp.Value.ViaHubId == senderId)
+            {
+                _hubChildPeers.TryRemove(kvp.Key, out _);
+                if (_peers.TryRemove(kvp.Key, out _))
+                    changed = true;
+            }
+        }
 
         if (changed)
             PeersChanged?.Invoke();
@@ -366,6 +417,10 @@ public sealed class NetworkDiscoveryService : IDisposable
             if (dto.DeviceId == Guid.Empty || dto.DeviceId == _localDeviceId)
                 continue;
 
+            // Loop prevention: if this Hub already owns this peer as a downstream client or child peer, ignore echo from uplink
+            if (_isHubEnabled && (_hubRemoteClients.ContainsKey(dto.DeviceId) || _hubChildPeers.ContainsKey(dto.DeviceId)))
+                continue;
+
             // If we already see this peer directly via LAN HELLO recently, keep direct P2P
             if (_peers.TryGetValue(dto.DeviceId, out var existing) &&
                 !existing.IsRelayed &&
@@ -384,6 +439,88 @@ public sealed class NetworkDiscoveryService : IDisposable
                 IsRelayed = true,
                 RelayHubIp = hubIp,
                 IsHub = dto.IsHub || dto.DeviceId == hubId,
+                LastSeenUtc = now
+            }, preferDirectOverRelayed: false);
+        }
+    }
+
+    private void HandleHubUplinkPeers(string[] parts, Guid childHubId)
+    {
+        // Format: HUB_UPLINK_PEERS|<ChildHubDeviceId>|<RoomTag>|<Base64Json>
+        if (!_isHubEnabled || parts.Length < 4)
+            return;
+
+        var roomTag = parts[2];
+        if (!string.Equals(roomTag, _crypto.RoomTag, StringComparison.Ordinal))
+            return;
+
+        List<HubPeerDto>? dtos;
+        try
+        {
+            var jsonBytes = Convert.FromBase64String(parts[3]);
+            dtos = JsonSerializer.Deserialize<List<HubPeerDto>>(jsonBytes);
+        }
+        catch
+        {
+            return;
+        }
+
+        if (dtos is null)
+            return;
+
+        var now = DateTime.UtcNow;
+        foreach (var dto in dtos)
+        {
+            if (dto.DeviceId == Guid.Empty || dto.DeviceId == _localDeviceId || dto.DeviceId == childHubId)
+                continue;
+
+            // Prefer direct LAN or direct remote client over child-hub relayed path
+            if (_hubRemoteClients.ContainsKey(dto.DeviceId))
+                continue;
+            if (_peers.TryGetValue(dto.DeviceId, out var existing) &&
+                !existing.IsRelayed &&
+                (now - existing.LastSeenUtc) < TimeSpan.FromSeconds(4))
+            {
+                continue;
+            }
+
+            _hubChildPeers.AddOrUpdate(
+                dto.DeviceId,
+                _ => new ChildHubPeer
+                {
+                    DeviceId = dto.DeviceId,
+                    DisplayName = dto.DisplayName,
+                    MachineName = dto.MachineName,
+                    IpAddress = dto.IpAddress,
+                    AudioPort = dto.AudioPort > 0 ? dto.AudioPort : 5001,
+                    IsHub = dto.IsHub,
+                    ViaHubId = childHubId,
+                    RoomTag = roomTag,
+                    LastSeenUtc = now
+                },
+                (_, item) =>
+                {
+                    item.DisplayName = dto.DisplayName;
+                    item.MachineName = dto.MachineName;
+                    item.IpAddress = dto.IpAddress;
+                    item.AudioPort = dto.AudioPort > 0 ? dto.AudioPort : 5001;
+                    item.IsHub = dto.IsHub;
+                    item.ViaHubId = childHubId;
+                    item.RoomTag = roomTag;
+                    item.LastSeenUtc = now;
+                    return item;
+                });
+
+            UpsertPeer(new PeerInfo
+            {
+                DeviceId = dto.DeviceId,
+                DisplayName = dto.DisplayName,
+                MachineName = dto.MachineName,
+                IpAddress = string.IsNullOrWhiteSpace(dto.IpAddress) ? "0.0.0.0" : dto.IpAddress,
+                AudioPort = dto.AudioPort > 0 ? dto.AudioPort : 5001,
+                IsRelayed = true,
+                RelayHubIp = "127.0.0.1",
+                IsHub = dto.IsHub,
                 LastSeenUtc = now
             }, preferDirectOverRelayed: false);
         }
@@ -490,6 +627,12 @@ public sealed class NetworkDiscoveryService : IDisposable
             {
                 // Ignore unreachable hub
             }
+
+            // Child Hub -> Uplink Hub: share local LAN peers and downstream clients
+            if (_isHubEnabled)
+            {
+                await SendHubUplinkPeersAsync(hubIp, roomTag).ConfigureAwait(false);
+            }
         }
 
         // Hub -> Exchange peer lists with both remote NAT clients and local LAN peers
@@ -521,7 +664,26 @@ public sealed class NetworkDiscoveryService : IDisposable
             .Where(r => string.Equals(r.RoomTag, roomTag, StringComparison.Ordinal))
             .ToList();
 
-        if (remoteClients.Count == 0)
+        var childPeers = _hubChildPeers.Values
+            .Where(c => string.Equals(c.RoomTag, roomTag, StringComparison.Ordinal))
+            .ToList();
+
+        var uplinkPeers = !string.IsNullOrWhiteSpace(_hubIpAddress)
+            ? _peers.Values
+                .Where(p => p.IsRelayed && string.Equals(p.RelayHubIp, _hubIpAddress, StringComparison.Ordinal))
+                .Select(p => new HubPeerDto
+                {
+                    DeviceId = p.DeviceId,
+                    DisplayName = p.DisplayName,
+                    MachineName = p.MachineName,
+                    IpAddress = p.IpAddress,
+                    AudioPort = p.AudioPort,
+                    IsHub = p.IsHub
+                })
+                .ToList()
+            : new List<HubPeerDto>();
+
+        if (remoteClients.Count == 0 && childPeers.Count == 0 && uplinkPeers.Count == 0)
             return;
 
         var selfDto = new HubPeerDto
@@ -534,7 +696,7 @@ public sealed class NetworkDiscoveryService : IDisposable
             IsHub = true
         };
 
-        // 1. Send remote clients list to local LAN via directed broadcast
+        // 1. Send remote clients + child-hub peers + uplink peers to local LAN via directed broadcast
         var remoteDtos = remoteClients.Select(r => new HubPeerDto
         {
             DeviceId = r.DeviceId,
@@ -545,26 +707,63 @@ public sealed class NetworkDiscoveryService : IDisposable
             IsHub = false
         }).ToList();
 
-        var lanExchangePayload = BuildHubPeersPacket(roomTag, remoteDtos);
-        foreach (var broadcastEp in GetDirectedBroadcastEndPoints(DiscoveryPort))
+        var childDtos = childPeers.Select(c => new HubPeerDto
         {
-            try
+            DeviceId = c.DeviceId,
+            DisplayName = c.DisplayName,
+            MachineName = c.MachineName,
+            IpAddress = c.IpAddress,
+            AudioPort = c.AudioPort,
+            IsHub = c.IsHub
+        }).ToList();
+
+        var lanDtos = remoteDtos
+            .Concat(childDtos)
+            .Concat(uplinkPeers)
+            .GroupBy(d => d.DeviceId)
+            .Select(g => g.First())
+            .ToList();
+
+        if (lanDtos.Count > 0)
+        {
+            var lanExchangePayload = BuildHubPeersPacket(roomTag, lanDtos);
+            foreach (var broadcastEp in GetDirectedBroadcastEndPoints(DiscoveryPort))
             {
-                await _udpClient.SendAsync(lanExchangePayload, lanExchangePayload.Length, broadcastEp).ConfigureAwait(false);
-            }
-            catch
-            {
+                try
+                {
+                    await _udpClient.SendAsync(lanExchangePayload, lanExchangePayload.Length, broadcastEp).ConfigureAwait(false);
+                }
+                catch
+                {
+                }
             }
         }
 
-        // 2. Send Hub + local LAN peers + other remote clients to each remote client's NAT endpoint
+        // 2. Send Hub + local LAN peers + other remote clients + other child-hub peers + uplink peers to each remote client
         foreach (var targetClient in remoteClients)
         {
             var peersForRemote = new List<HubPeerDto> { selfDto };
             peersForRemote.AddRange(localLanPeers);
             peersForRemote.AddRange(remoteDtos.Where(d => d.DeviceId != targetClient.DeviceId));
+            peersForRemote.AddRange(childPeers
+                .Where(c => c.ViaHubId != targetClient.DeviceId && c.DeviceId != targetClient.DeviceId)
+                .Select(c => new HubPeerDto
+                {
+                    DeviceId = c.DeviceId,
+                    DisplayName = c.DisplayName,
+                    MachineName = c.MachineName,
+                    IpAddress = c.IpAddress,
+                    AudioPort = c.AudioPort,
+                    IsHub = c.IsHub
+                }));
+            peersForRemote.AddRange(uplinkPeers.Where(u => u.DeviceId != targetClient.DeviceId));
 
-            var remotePayload = BuildHubPeersPacket(roomTag, peersForRemote);
+            var uniquePeers = peersForRemote
+                .GroupBy(d => d.DeviceId)
+                .Select(g => g.First())
+                .ToList();
+
+            var remotePayload = BuildHubPeersPacket(roomTag, uniquePeers);
             try
             {
                 await _udpClient.SendAsync(remotePayload, remotePayload.Length, targetClient.NatEndPoint).ConfigureAwait(false);
@@ -572,6 +771,65 @@ public sealed class NetworkDiscoveryService : IDisposable
             catch
             {
             }
+        }
+    }
+
+    private async Task SendHubUplinkPeersAsync(IPAddress uplinkHubIp, string roomTag)
+    {
+        if (_udpClient is null)
+            return;
+
+        // Share only local LAN peers + our own downstream clients/child peers (never echo uplink peers back)
+        var peersToPush = _peers.Values
+            .Where(p => !p.IsRelayed)
+            .Select(p => new HubPeerDto
+            {
+                DeviceId = p.DeviceId,
+                DisplayName = p.DisplayName,
+                MachineName = p.MachineName,
+                IpAddress = p.IpAddress,
+                AudioPort = p.AudioPort,
+                IsHub = p.IsHub
+            })
+            .Concat(_hubRemoteClients.Values
+                .Where(r => string.Equals(r.RoomTag, roomTag, StringComparison.Ordinal))
+                .Select(r => new HubPeerDto
+                {
+                    DeviceId = r.DeviceId,
+                    DisplayName = r.DisplayName,
+                    MachineName = r.MachineName,
+                    IpAddress = r.ReportedIp,
+                    AudioPort = r.AudioPort,
+                    IsHub = false
+                }))
+            .Concat(_hubChildPeers.Values
+                .Where(c => string.Equals(c.RoomTag, roomTag, StringComparison.Ordinal))
+                .Select(c => new HubPeerDto
+                {
+                    DeviceId = c.DeviceId,
+                    DisplayName = c.DisplayName,
+                    MachineName = c.MachineName,
+                    IpAddress = c.IpAddress,
+                    AudioPort = c.AudioPort,
+                    IsHub = c.IsHub
+                }))
+            .GroupBy(d => d.DeviceId)
+            .Select(g => g.First())
+            .ToList();
+
+        if (peersToPush.Count == 0)
+            return;
+
+        var json = JsonSerializer.SerializeToUtf8Bytes(peersToPush);
+        var b64 = Convert.ToBase64String(json);
+        var payload = Encoding.UTF8.GetBytes($"HUB_UPLINK_PEERS|{_localDeviceId}|{roomTag}|{b64}");
+
+        try
+        {
+            await _udpClient.SendAsync(payload, payload.Length, new IPEndPoint(uplinkHubIp, DiscoveryPort)).ConfigureAwait(false);
+        }
+        catch
+        {
         }
     }
 
@@ -612,6 +870,14 @@ public sealed class NetworkDiscoveryService : IDisposable
                 if ((now - kvp.Value.LastSeenUtc) > PeerTimeout)
                 {
                     _hubRemoteClients.TryRemove(kvp.Key, out _);
+                }
+            }
+
+            foreach (var kvp in _hubChildPeers)
+            {
+                if ((now - kvp.Value.LastSeenUtc) > PeerTimeout)
+                {
+                    _hubChildPeers.TryRemove(kvp.Key, out _);
                 }
             }
 

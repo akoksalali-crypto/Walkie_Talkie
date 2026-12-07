@@ -172,7 +172,7 @@ public sealed class SettingsForm : Form
         y += 40;
 
         // Section: Cross-Subnet Hub / Relay
-        AddSectionHeader("Çift Ağ Köprü / Hub Modu (192.168.1.x ↔ 192.168.3.x)", ref y);
+        AddSectionHeader("Ağ Köprüsü / Hub Modu (Çift & Üçlü / Tailscale)", ref y);
 
         _chkIsHub = CreateCheckBox("Bu bilgisayarı Köprü (Hub) olarak kullan", 18, y);
         _chkIsHub.CheckedChanged += (_, _) => UpdateHubFieldsState();
@@ -202,9 +202,9 @@ public sealed class SettingsForm : Form
         Controls.Add(btnCopyIp);
         y += 28;
 
-        AddLabel("Köprü (Hub) IP Adresi:", 18, y + 3);
+        AddLabel("Üst Köprü (Hub) IP:", 18, y + 3);
         _txtHubIp = CreateDarkTextBox(172, y, 304);
-        _txtHubIp.PlaceholderText = "Örn: 192.168.1.10 (Diğer alt ağdaki PC'ler için)";
+        _txtHubIp.PlaceholderText = "Örn: 192.168.1.10 veya 100.x.x.x";
         Controls.Add(_txtHubIp);
         y += 28;
 
@@ -214,7 +214,7 @@ public sealed class SettingsForm : Form
             Size = new Size(458, 36),
             ForeColor = Color.FromArgb(150, 155, 170),
             Font = new Font("Segoe UI", 8f),
-            Text = "Ana ağdaki bir PC'de 'Köprü' seçeneğini açın; diğer router alt ağındaki PC'lerde ise yukarıdaki kutuya o PC'nin IP adresini yazın."
+            Text = "Ana ağda 'Köprü' açın. Üçlü köprüde (örn. 192.168.3.x + Tailscale) hem 'Köprü' açıp hem Üst Köprü IP olarak ana Hub IP'sini yazabilirsiniz."
         };
         Controls.Add(lblHubNote);
         y += 42;
@@ -462,19 +462,28 @@ public sealed class SettingsForm : Form
 
     private void UpdateHubFieldsState()
     {
-        _txtHubIp.Enabled = !_chkIsHub.Checked;
-        _txtHubIp.BackColor = _chkIsHub.Checked
-            ? Color.FromArgb(36, 36, 44)
-            : Color.FromArgb(42, 42, 53);
+        _txtHubIp.Enabled = true;
+        _txtHubIp.BackColor = Color.FromArgb(42, 42, 53);
+        _txtHubIp.PlaceholderText = _chkIsHub.Checked
+            ? "Opsiyonel: Üst Hub IP (Zincir / Üçlü Köprü için)"
+            : "Örn: 192.168.1.10 veya 100.x.x.x (Hub IP)";
     }
 
     private void OnSaveClick(object? sender, EventArgs e)
     {
         var hubIp = _txtHubIp.Text.Trim();
-        if (!_chkIsHub.Checked && !string.IsNullOrEmpty(hubIp) && !System.Net.IPAddress.TryParse(hubIp, out _))
+        if (!string.IsNullOrEmpty(hubIp) && !System.Net.IPAddress.TryParse(hubIp, out _))
         {
-            MessageBox.Show(this, "Geçerli bir Köprü IP adresi girin (örn. 192.168.1.10) veya boş bırakın.",
+            MessageBox.Show(this, "Geçerli bir Köprü IP adresi girin (örn. 192.168.1.10 veya 100.69.145.x) veya boş bırakın.",
                 "Geçersiz IP", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(hubIp) &&
+            NetworkDiscoveryService.GetLocalLanIps().Contains(hubIp, StringComparer.OrdinalIgnoreCase))
+        {
+            MessageBox.Show(this, "Üst Köprü IP adresi olarak bu bilgisayarın kendi IP adresini giremezsiniz.",
+                "Geçersiz Köprü IP", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -502,7 +511,7 @@ public sealed class SettingsForm : Form
         _workingCopy.ShowOverlayHud = _chkOverlayHud.Checked;
         _workingCopy.RoomSecret = _txtRoomSecret.Text;
         _workingCopy.IsHubEnabled = _chkIsHub.Checked;
-        _workingCopy.HubIpAddress = _chkIsHub.Checked ? string.Empty : hubIp;
+        _workingCopy.HubIpAddress = hubIp;
         _workingCopy.SttEnabled = _chkSttEnabled.Checked;
         _workingCopy.SttDictationOnlyInMessagesTab = _chkSttDictationOnly.Checked;
         _workingCopy.SttModelPreset = sttPreset;

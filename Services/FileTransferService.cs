@@ -101,6 +101,7 @@ public sealed class FileTransferService : IDisposable
     private Guid _localDeviceId;
     private string _displayName = Environment.MachineName;
     private bool _isHubEnabled;
+    private string _hubIpAddress = string.Empty;
     private bool _disposed;
 
     public string DownloadDirectory { get; }
@@ -126,11 +127,12 @@ public sealed class FileTransferService : IDisposable
         _audio.ControlPacketReceived += OnControlPacketReceived;
     }
 
-    public void Configure(Guid localDeviceId, string displayName, bool isHubEnabled)
+    public void Configure(Guid localDeviceId, string displayName, bool isHubEnabled, string hubIpAddress = "")
     {
         _localDeviceId = localDeviceId;
         _displayName = string.IsNullOrWhiteSpace(displayName) ? Environment.MachineName : displayName.Trim();
         _isHubEnabled = isHubEnabled;
+        _hubIpAddress = hubIpAddress?.Trim() ?? string.Empty;
     }
 
     public void Start()
@@ -266,7 +268,7 @@ public sealed class FileTransferService : IDisposable
             var destPath = GetUniqueDestinationPath(transfer.FileName);
             var tempPath = destPath + ".part";
 
-            if (transfer.UseRelay && _isHubEnabled)
+            if (transfer.UseRelay && _isHubEnabled && string.Equals(transfer.RelayHubIp, "127.0.0.1", StringComparison.Ordinal))
             {
                 // This PC is the Hub and the receiver: wait for remote sender to connect with RelaySender
                 var tcs = new TaskCompletionSource<(TcpClient Client, NetworkStream Stream)>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -502,7 +504,9 @@ public sealed class FileTransferService : IDisposable
             m.StatusNote = "Gönderiliyor...";
         });
 
-        if (outgoing.UseRelay && !_isHubEnabled && !string.IsNullOrWhiteSpace(outgoing.RelayHubIp))
+        if (outgoing.UseRelay &&
+            !string.IsNullOrWhiteSpace(outgoing.RelayHubIp) &&
+            !string.Equals(outgoing.RelayHubIp, "127.0.0.1", StringComparison.Ordinal))
         {
             _ = Task.Run(() => PushViaRelayAsync(outgoing));
         }
@@ -643,11 +647,37 @@ public sealed class FileTransferService : IDisposable
         NetworkStream stream,
         CancellationToken serverToken)
     {
+        IPAddress? uplinkIp = null;
+        bool hasUplink = !string.IsNullOrWhiteSpace(_hubIpAddress) && IPAddress.TryParse(_hubIpAddress, out uplinkIp);
         var slot = _relaySlots.GetOrAdd(transferId, _ => new RelayPairSlot());
 
         if (role == TcpRole.RelayReceiver)
         {
             slot.ReceiverTcs.TrySetResult((client, stream));
+
+            if (hasUplink)
+            {
+                using var localWaitCts = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
+                localWaitCts.CancelAfter(TimeSpan.FromMilliseconds(1500));
+                bool localSenderArrived = false;
+                try
+                {
+                    await slot.SenderTcs.Task.WaitAsync(localWaitCts.Token).ConfigureAwait(false);
+                    localSenderArrived = true;
+                }
+                catch (OperationCanceledException)
+                {
+                }
+
+                if (!localSenderArrived && !slot.SenderTcs.Task.IsCompleted)
+                {
+                    _relaySlots.TryRemove(transferId, out _);
+                    slot.RelayDoneTcs.TrySetResult(true);
+                    await BridgeToUplinkHubAsync(role, transferId, client, stream, uplinkIp!, serverToken).ConfigureAwait(false);
+                    return;
+                }
+            }
+
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
             timeoutCts.CancelAfter(TimeSpan.FromMinutes(10));
             try
@@ -664,6 +694,30 @@ public sealed class FileTransferService : IDisposable
         try
         {
             slot.SenderTcs.TrySetResult((client, stream));
+
+            if (hasUplink)
+            {
+                using var localWaitCts = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
+                localWaitCts.CancelAfter(TimeSpan.FromMilliseconds(1500));
+                bool localReceiverArrived = false;
+                try
+                {
+                    await slot.ReceiverTcs.Task.WaitAsync(localWaitCts.Token).ConfigureAwait(false);
+                    localReceiverArrived = true;
+                }
+                catch (OperationCanceledException)
+                {
+                }
+
+                if (!localReceiverArrived && !slot.ReceiverTcs.Task.IsCompleted)
+                {
+                    _relaySlots.TryRemove(transferId, out _);
+                    slot.RelayDoneTcs.TrySetResult(true);
+                    await BridgeToUplinkHubAsync(role, transferId, client, stream, uplinkIp!, serverToken).ConfigureAwait(false);
+                    return;
+                }
+            }
+
             using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
             waitCts.CancelAfter(TimeSpan.FromSeconds(30));
 
@@ -687,6 +741,45 @@ public sealed class FileTransferService : IDisposable
             }
             try { stream.Dispose(); } catch { }
             try { client.Dispose(); } catch { }
+        }
+    }
+
+    private async Task BridgeToUplinkHubAsync(
+        TcpRole role,
+        Guid transferId,
+        TcpClient downstreamClient,
+        NetworkStream downstreamStream,
+        IPAddress uplinkHubIp,
+        CancellationToken serverToken)
+    {
+        try
+        {
+            using var uplinkClient = new TcpClient();
+            using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
+            connectCts.CancelAfter(TimeSpan.FromSeconds(15));
+            await uplinkClient.ConnectAsync(uplinkHubIp, FilePort, connectCts.Token).ConfigureAwait(false);
+
+            using var uplinkStream = uplinkClient.GetStream();
+            await WriteHandshakeAsync(uplinkStream, role, transferId, _crypto.IsEnabled, serverToken).ConfigureAwait(false);
+
+            if (role == TcpRole.RelaySender)
+            {
+                await downstreamStream.CopyToAsync(uplinkStream, serverToken).ConfigureAwait(false);
+                await uplinkStream.FlushAsync(serverToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await uplinkStream.CopyToAsync(downstreamStream, serverToken).ConfigureAwait(false);
+                await downstreamStream.FlushAsync(serverToken).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+        }
+        finally
+        {
+            try { downstreamStream.Dispose(); } catch { }
+            try { downstreamClient.Dispose(); } catch { }
         }
     }
 

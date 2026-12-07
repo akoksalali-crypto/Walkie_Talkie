@@ -260,7 +260,7 @@ public sealed class TrayApplicationContext : ApplicationContext
 
         _hotkey.SetHotkey(_settings.HotkeyModifiers, _settings.HotkeyKey);
         _chatService.Configure(_settings.DeviceId, _settings.DisplayName);
-        _fileTransfer.Configure(_settings.DeviceId, _settings.DisplayName, _settings.IsHubEnabled);
+        _fileTransfer.Configure(_settings.DeviceId, _settings.DisplayName, _settings.IsHubEnabled, _settings.HubIpAddress);
         _transcription.Configure(_settings.SttEnabled, _settings.SttModelPreset, _settings.SttCustomModelPath, _settings.SttLanguage);
         bool sttReady = _settings.SttEnabled && _transcription.IsModelAvailable();
         _audio.CaptureTranscriptClip = sttReady;

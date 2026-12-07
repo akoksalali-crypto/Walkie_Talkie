@@ -472,7 +472,14 @@ public sealed class AudioStreamService : IDisposable
             {
                 destination = natEp;
             }
-            else if (!_isHubEnabled)
+            else if (_isHubEnabled &&
+                     _discovery.TryGetChildHubForPeer(targetId, out var childHubId) &&
+                     _hubRemoteAudioEndPoints.TryGetValue(childHubId, out var childHubEp))
+            {
+                destination = childHubEp;
+                flags |= AudioPacket.FlagHasTargetRelay;
+            }
+            else
             {
                 flags |= AudioPacket.FlagHasTargetRelay;
             }
@@ -543,9 +550,27 @@ public sealed class AudioStreamService : IDisposable
                         }.Serialize();
                         _udpClient.Send(pkt, pkt.Length, natEp);
                     }
-                    else if (!string.IsNullOrWhiteSpace(target.RelayHubIp) && IPAddress.TryParse(target.RelayHubIp, out var hubIp))
+                    else if (_isHubEnabled &&
+                             _discovery.TryGetChildHubForPeer(target.DeviceId, out var childHubId) &&
+                             _hubRemoteAudioEndPoints.TryGetValue(childHubId, out var childHubEp))
                     {
-                        // Client sending via Hub relay
+                        // Parent Hub forwarding to a peer behind a Child Hub
+                        var pkt = new AudioPacket
+                        {
+                            PacketType = packetType,
+                            Flags = (byte)(baseFlags | AudioPacket.FlagHasTargetRelay),
+                            SenderId = _localDeviceId,
+                            TargetId = target.DeviceId,
+                            SequenceNumber = seq,
+                            Payload = payload
+                        }.Serialize();
+                        _udpClient.Send(pkt, pkt.Length, childHubEp);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(target.RelayHubIp) &&
+                             !string.Equals(target.RelayHubIp, "127.0.0.1", StringComparison.Ordinal) &&
+                             IPAddress.TryParse(target.RelayHubIp, out var hubIp))
+                    {
+                        // Client or Child Hub sending via Uplink Hub relay
                         var pkt = new AudioPacket
                         {
                             PacketType = packetType,
@@ -629,7 +654,7 @@ public sealed class AudioStreamService : IDisposable
 
             if (targetId != Guid.Empty && targetId != _localDeviceId)
             {
-                ForwardRelayedPacket(buffer, targetId);
+                ForwardRelayedPacket(buffer, targetId, remoteEndPoint);
                 return;
             }
         }
@@ -694,25 +719,52 @@ public sealed class AudioStreamService : IDisposable
         }
     }
 
-    private void ForwardRelayedPacket(byte[] rawBytes, Guid targetId)
+    private void ForwardRelayedPacket(byte[] rawBytes, Guid targetId, IPEndPoint sourceEndPoint)
     {
         if (_udpClient is null)
             return;
 
         try
         {
+            // 1. Direct downstream NAT/Tailscale client
             if (_hubRemoteAudioEndPoints.TryGetValue(targetId, out var remoteEp))
             {
-                _udpClient.Send(rawBytes, rawBytes.Length, remoteEp);
+                if (!remoteEp.Equals(sourceEndPoint))
+                    _udpClient.Send(rawBytes, rawBytes.Length, remoteEp);
                 return;
             }
 
+            // 2. Direct local LAN peer
             if (_discovery.TryGetPeer(targetId, out var peer) &&
                 peer is not null &&
                 !peer.IsRelayed &&
                 IPAddress.TryParse(peer.IpAddress, out var localIp))
             {
-                _udpClient.Send(rawBytes, rawBytes.Length, new IPEndPoint(localIp, peer.AudioPort));
+                var localEp = new IPEndPoint(localIp, peer.AudioPort);
+                if (!localEp.Equals(sourceEndPoint))
+                    _udpClient.Send(rawBytes, rawBytes.Length, localEp);
+                return;
+            }
+
+            // 3. Peer behind a Child Hub (Parent Hub -> Child Hub)
+            if (_discovery.TryGetChildHubForPeer(targetId, out var childHubId) &&
+                _hubRemoteAudioEndPoints.TryGetValue(childHubId, out var childHubEp))
+            {
+                if (!childHubEp.Equals(sourceEndPoint))
+                    _udpClient.Send(rawBytes, rawBytes.Length, childHubEp);
+                return;
+            }
+
+            // 4. Peer across Uplink Hub (Child Hub -> Parent Hub)
+            if (!string.IsNullOrWhiteSpace(_hubIpAddress) &&
+                peer is not null &&
+                peer.IsRelayed &&
+                string.Equals(peer.RelayHubIp, _hubIpAddress, StringComparison.Ordinal) &&
+                IPAddress.TryParse(_hubIpAddress, out var uplinkIp))
+            {
+                var uplinkEp = new IPEndPoint(uplinkIp, AudioPort);
+                if (!uplinkEp.Equals(sourceEndPoint))
+                    _udpClient.Send(rawBytes, rawBytes.Length, uplinkEp);
             }
         }
         catch
@@ -915,7 +967,6 @@ public sealed class AudioStreamService : IDisposable
             try
             {
                 if (!string.IsNullOrWhiteSpace(_hubIpAddress) &&
-                    !_isHubEnabled &&
                     _udpClient is not null &&
                     _localDeviceId != Guid.Empty &&
                     IPAddress.TryParse(_hubIpAddress, out var hubIp))
