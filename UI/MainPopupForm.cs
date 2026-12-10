@@ -678,6 +678,10 @@ public sealed class MainPopupForm : Form
         _vuPanel.Invalidate();
     }
 
+    public void ShowMessagesTab() => SwitchTab(ActiveTab.Messages);
+
+    public void ShowPeersTab() => SwitchTab(ActiveTab.Peers);
+
     private void SwitchTab(ActiveTab tab)
     {
         _currentTab = tab;

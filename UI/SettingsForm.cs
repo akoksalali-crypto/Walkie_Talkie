@@ -22,6 +22,7 @@ public sealed class SettingsForm : Form
     private CheckBox _chkRogerBeep = null!;
     private CheckBox _chkNoiseGate = null!;
     private CheckBox _chkOverlayHud = null!;
+    private CheckBox _chkAutoPopup = null!;
     private TextBox _txtRoomSecret = null!;
     private CheckBox _chkShowSecret = null!;
     private CheckBox _chkIsHub = null!;
@@ -54,6 +55,7 @@ public sealed class SettingsForm : Form
             RogerBeepEnabled = currentSettings.RogerBeepEnabled,
             DoNotDisturb = currentSettings.DoNotDisturb,
             ShowOverlayHud = currentSettings.ShowOverlayHud,
+            AutoPopupOnIncoming = currentSettings.AutoPopupOnIncoming,
             NoiseGateEnabled = currentSettings.NoiseGateEnabled,
             NoiseGateThreshold = currentSettings.NoiseGateThreshold,
             RoomSecret = currentSettings.RoomSecret,
@@ -141,6 +143,10 @@ public sealed class SettingsForm : Form
 
         _chkOverlayHud = CreateCheckBox("Pencere gizliyken konuşan kişi ve mesaj bildirimini göster", 18, y);
         Controls.Add(_chkOverlayHud);
+        y += 26;
+
+        _chkAutoPopup = CreateCheckBox("Konuşma veya mesaj gelince pencereyi otomatik aç (Popup)", 18, y);
+        Controls.Add(_chkAutoPopup);
         y += 36;
 
         // Section: Security
@@ -327,6 +333,7 @@ public sealed class SettingsForm : Form
         _chkRogerBeep.Checked = _workingCopy.RogerBeepEnabled;
         _chkNoiseGate.Checked = _workingCopy.NoiseGateEnabled;
         _chkOverlayHud.Checked = _workingCopy.ShowOverlayHud;
+        _chkAutoPopup.Checked = _workingCopy.AutoPopupOnIncoming;
         _txtRoomSecret.Text = _workingCopy.RoomSecret;
         _chkIsHub.Checked = _workingCopy.IsHubEnabled;
         _txtHubIp.Text = _workingCopy.HubIpAddress;
@@ -509,6 +516,7 @@ public sealed class SettingsForm : Form
         _workingCopy.RogerBeepEnabled = _chkRogerBeep.Checked;
         _workingCopy.NoiseGateEnabled = _chkNoiseGate.Checked;
         _workingCopy.ShowOverlayHud = _chkOverlayHud.Checked;
+        _workingCopy.AutoPopupOnIncoming = _chkAutoPopup.Checked;
         _workingCopy.RoomSecret = _txtRoomSecret.Text;
         _workingCopy.IsHubEnabled = _chkIsHub.Checked;
         _workingCopy.HubIpAddress = hubIp;

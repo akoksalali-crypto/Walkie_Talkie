@@ -18,6 +18,7 @@ public sealed class AppSettings
     public bool RogerBeepEnabled { get; set; } = true;
     public bool DoNotDisturb { get; set; } = false;
     public bool ShowOverlayHud { get; set; } = true;
+    public bool AutoPopupOnIncoming { get; set; } = true;
     public bool NoiseGateEnabled { get; set; } = false;
     public float NoiseGateThreshold { get; set; } = 0.015f;
 

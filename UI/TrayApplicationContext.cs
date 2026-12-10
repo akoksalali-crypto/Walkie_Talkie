@@ -139,7 +139,12 @@ public sealed class TrayApplicationContext : ApplicationContext
 
         _audio.ActiveSpeakersChanged += ids => BeginOnUi(() =>
         {
+            bool hadSpeakers = _activeSpeakerIds.Count > 0;
             _activeSpeakerIds = ids;
+            if (!hadSpeakers && ids.Count > 0 && _settings.AutoPopupOnIncoming && !_settings.DoNotDisturb && !_isSettingsOpen)
+            {
+                ShowPopup();
+            }
             RefreshSpeakerUi();
             UpdateTrayIconState();
         });
@@ -173,19 +178,35 @@ public sealed class TrayApplicationContext : ApplicationContext
 
         _chatService.IncomingTextNotification += (senderName, text) => BeginOnUi(() =>
         {
-            _popupForm.IncrementUnreadIfNotViewingMessages();
-            if (!_popupForm.Visible && _settings.ShowOverlayHud && !_settings.DoNotDisturb)
+            if (_settings.AutoPopupOnIncoming && !_settings.DoNotDisturb && !_isSettingsOpen)
             {
-                _overlayForm.ShowNotificationToast(senderName, text);
+                _popupForm.ShowMessagesTab();
+                ShowPopup();
+            }
+            else
+            {
+                _popupForm.IncrementUnreadIfNotViewingMessages();
+                if (!_popupForm.Visible && _settings.ShowOverlayHud && !_settings.DoNotDisturb)
+                {
+                    _overlayForm.ShowNotificationToast(senderName, text);
+                }
             }
         });
 
         _fileTransfer.IncomingFileOfferNotification += (senderName, fileName, fileSize) => BeginOnUi(() =>
         {
-            _popupForm.IncrementUnreadIfNotViewingMessages();
-            if (!_popupForm.Visible && _settings.ShowOverlayHud && !_settings.DoNotDisturb)
+            if (_settings.AutoPopupOnIncoming && !_settings.DoNotDisturb && !_isSettingsOpen)
             {
-                _overlayForm.ShowNotificationToast(senderName, $"Dosya: {fileName} ({FileTransferService.FormatFileSize(fileSize)})");
+                _popupForm.ShowMessagesTab();
+                ShowPopup();
+            }
+            else
+            {
+                _popupForm.IncrementUnreadIfNotViewingMessages();
+                if (!_popupForm.Visible && _settings.ShowOverlayHud && !_settings.DoNotDisturb)
+                {
+                    _overlayForm.ShowNotificationToast(senderName, $"Dosya: {fileName} ({FileTransferService.FormatFileSize(fileSize)})");
+                }
             }
         });
 
@@ -344,8 +365,12 @@ public sealed class TrayApplicationContext : ApplicationContext
 
     private void ShowPopup()
     {
-        _popupForm.PositionNearTray();
-        _popupForm.Show();
+        if (!_popupForm.Visible)
+        {
+            _popupForm.PositionNearTray();
+            _popupForm.Show();
+        }
+        _popupForm.BringToFront();
         _popupForm.Activate();
     }
 
@@ -388,6 +413,7 @@ public sealed class TrayApplicationContext : ApplicationContext
                 _settings.RogerBeepEnabled = updated.RogerBeepEnabled;
                 _settings.NoiseGateEnabled = updated.NoiseGateEnabled;
                 _settings.ShowOverlayHud = updated.ShowOverlayHud;
+                _settings.AutoPopupOnIncoming = updated.AutoPopupOnIncoming;
                 _settings.RoomSecret = updated.RoomSecret;
                 _settings.IsHubEnabled = updated.IsHubEnabled;
                 _settings.HubIpAddress = updated.HubIpAddress;

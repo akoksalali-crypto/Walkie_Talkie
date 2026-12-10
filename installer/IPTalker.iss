@@ -21,6 +21,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 AppMutex=Local\IPTalker_SingleInstance_Mutex
 CloseApplications=force
+SetupIconFile=..\Assets\iptalker.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]
