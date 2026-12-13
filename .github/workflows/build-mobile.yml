@@ -75,16 +75,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select compatible Xcode
-        run: |
-          ls -d /Applications/Xcode*.app
-          XCODE_260=$(ls -d /Applications/Xcode_26.0*.app 2>/dev/null | head -n 1 || true)
-          if [ -n "$XCODE_260" ]; then
-            echo "Selecting $XCODE_260"
-            sudo xcode-select -s "$XCODE_260/Contents/Developer"
-          fi
-          xcodebuild -version
-
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
