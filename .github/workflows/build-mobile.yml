@@ -12,7 +12,7 @@ on:
 jobs:
   build-ios:
     name: Build Unsigned iOS (.ipa)
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,11 +26,12 @@ jobs:
         run: dotnet workload install maui-ios
 
       - name: Restore dependencies
-        run: dotnet restore IPTalker.Mobile/IPTalker.Mobile.csproj
+        run: dotnet restore IPTalker.Mobile/IPTalker.Mobile.csproj -p:TargetFrameworks=net8.0-ios
 
       - name: Build unsigned iOS app bundle
         run: |
           dotnet build IPTalker.Mobile/IPTalker.Mobile.csproj \
+            -p:TargetFrameworks=net8.0-ios \
             -f net8.0-ios \
             -c Release \
             -r ios-arm64 \
@@ -73,11 +74,12 @@ jobs:
         run: dotnet workload install maui-android
 
       - name: Restore dependencies
-        run: dotnet restore IPTalker.Mobile/IPTalker.Mobile.csproj
+        run: dotnet restore IPTalker.Mobile/IPTalker.Mobile.csproj -p:TargetFrameworks=net8.0-android
 
       - name: Publish Android APK
         run: |
           dotnet publish IPTalker.Mobile/IPTalker.Mobile.csproj \
+            -p:TargetFrameworks=net8.0-android \
             -f net8.0-android \
             -c Release \
             -p:AndroidPackageFormat=apk \
