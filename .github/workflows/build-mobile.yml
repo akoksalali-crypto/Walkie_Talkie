@@ -17,22 +17,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup .NET 8
+      - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Install MAUI iOS workload
         run: dotnet workload install maui-ios
 
       - name: Restore dependencies
-        run: dotnet restore IPTalker.Mobile/IPTalker.Mobile.csproj -p:TargetFrameworks=net8.0-ios
+        run: dotnet restore IPTalker.Mobile/IPTalker.Mobile.csproj -p:TargetFrameworks=net10.0-ios
 
       - name: Build unsigned iOS app bundle
         run: |
           dotnet build IPTalker.Mobile/IPTalker.Mobile.csproj \
-            -p:TargetFrameworks=net8.0-ios \
-            -f net8.0-ios \
+            -p:TargetFrameworks=net10.0-ios \
+            -f net10.0-ios \
             -c Release \
             -r ios-arm64 \
             -p:EnableCodeSigning=false \
@@ -41,7 +41,7 @@ jobs:
 
       - name: Package unsigned .ipa
         run: |
-          APP_DIR=$(find IPTalker.Mobile/bin/Release/net8.0-ios/ios-arm64 -maxdepth 3 -name "*.app" -type d | head -n 1)
+          APP_DIR=$(find IPTalker.Mobile/bin/Release/net10.0-ios/ios-arm64 -maxdepth 3 -name "*.app" -type d | head -n 1)
           if [ -z "$APP_DIR" ]; then
             echo "Built .app bundle not found!"
             exit 1
@@ -65,29 +65,30 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup .NET 8
+      - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Install MAUI Android workload
         run: dotnet workload install maui-android
 
       - name: Restore dependencies
-        run: dotnet restore IPTalker.Mobile/IPTalker.Mobile.csproj -p:TargetFrameworks=net8.0-android
+        run: dotnet restore IPTalker.Mobile/IPTalker.Mobile.csproj -p:TargetFrameworks=net10.0-android
 
       - name: Publish Android APK
         run: |
           dotnet publish IPTalker.Mobile/IPTalker.Mobile.csproj \
-            -p:TargetFrameworks=net8.0-android \
-            -f net8.0-android \
+            -p:TargetFrameworks=net10.0-android \
+            -f net10.0-android \
             -c Release \
             -p:AndroidPackageFormat=apk \
             --no-restore
+          find IPTalker.Mobile/bin/Release/net10.0-android -name "*.apk"
 
       - name: Upload Android .apk artifact
         uses: actions/upload-artifact@v4
         with:
           name: IPTalker-Android-apk
-          path: IPTalker.Mobile/bin/Release/net8.0-android/**/publish/*-Signed.apk
+          path: IPTalker.Mobile/bin/Release/net10.0-android/**/*-Signed.apk
           if-no-files-found: error
