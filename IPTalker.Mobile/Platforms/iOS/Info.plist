@@ -27,5 +27,7 @@
     </array>
     <key>CFBundleDisplayName</key>
     <string>IPTalker</string>
+    <key>UILaunchScreen</key>
+    <dict/>
 </dict>
 </plist>
