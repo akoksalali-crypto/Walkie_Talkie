@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="IPTalker.Mobile.MainPage"
+             NavigationPage.HasNavigationBar="False"
+             BackgroundColor="#1A1A21">
+
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Padding="12" RowSpacing="10">
+
+        <!-- Header -->
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" Padding="4,2">
+            <Ellipse x:Name="StatusDot" WidthRequest="12" HeightRequest="12" Fill="#22C55E" VerticalOptions="Center" />
+            <Label Grid.Column="1" Text="IPTalker" FontSize="19" FontAttributes="Bold" VerticalOptions="Center" />
+            <Button Grid.Column="2" x:Name="BtnDnd" Text="Sessiz" Clicked="OnDndClicked"
+                    BackgroundColor="#30303E" TextColor="White" FontSize="12" Padding="10,6" CornerRadius="6" />
+            <Button Grid.Column="3" Text="Ayarlar" Clicked="OnSettingsClicked"
+                    BackgroundColor="#30303E" TextColor="White" FontSize="12" Padding="10,6" CornerRadius="6" />
+        </Grid>
+
+        <!-- Banner -->
+        <Border Grid.Row="1" Stroke="#3A3A48" StrokeShape="RoundRectangle 8" BackgroundColor="#24242F" Padding="10,8">
+            <Label x:Name="LblBanner" Text="Hazır • 0 cihaz çevrimiçi" FontSize="13" FontAttributes="Bold" TextColor="#B4BACD" />
+        </Border>
+
+        <!-- Tabs -->
+        <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="8">
+            <Button x:Name="BtnTabPeers" Text="Cihazlar" Clicked="OnPeersTabClicked"
+                    BackgroundColor="#3B82F6" TextColor="White" FontAttributes="Bold" CornerRadius="8" HeightRequest="38" />
+            <Button x:Name="BtnTabMessages" Grid.Column="1" Text="Mesajlar" Clicked="OnMessagesTabClicked"
+                    BackgroundColor="#2A2A36" TextColor="#BFC3D2" FontAttributes="Bold" CornerRadius="8" HeightRequest="38" />
+        </Grid>
+
+        <!-- Peers View -->
+        <Grid Grid.Row="3" x:Name="PeersPanel" RowDefinitions="*,Auto" RowSpacing="8">
+            <CollectionView x:Name="PeersListView" SelectionMode="None">
+                <CollectionView.EmptyView>
+                    <Label Text="Aktif cihaz aranıyor... Aynı ağda veya Köprü IP ayarlı cihazlar burada görünür."
+                           TextColor="#8B92AA" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" Padding="20" />
+                </CollectionView.EmptyView>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate>
+                        <Border Stroke="#3A3A48" StrokeShape="RoundRectangle 8" BackgroundColor="#24242F" Padding="10,8" Margin="0,0,0,6">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                <CheckBox IsChecked="{Binding IsSelected}" Color="#3B82F6" CheckedChanged="OnPeerCheckChanged" VerticalOptions="Center" />
+                                <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="2">
+                                    <Label Text="{Binding Title}" FontSize="14" FontAttributes="Bold" />
+                                    <Label Text="{Binding Subtitle}" FontSize="12" TextColor="#94A3B8" />
+                                </VerticalStackLayout>
+                                <Label Grid.Column="2" Text="{Binding Badge}" FontSize="11" TextColor="#93C5FD" VerticalOptions="Center" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+
+            <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="8">
+                <Button Text="Tümünü Seç" Clicked="OnSelectAllClicked" BackgroundColor="#30303E" TextColor="White" CornerRadius="8" HeightRequest="38" />
+                <Button Grid.Column="1" Text="Temizle" Clicked="OnClearSelectionClicked" BackgroundColor="#30303E" TextColor="White" CornerRadius="8" HeightRequest="38" />
+            </Grid>
+        </Grid>
+
+        <!-- Messages View -->
+        <Grid Grid.Row="3" x:Name="MessagesPanel" IsVisible="False" RowDefinitions="*,Auto" RowSpacing="8">
+            <CollectionView x:Name="MessagesListView" SelectionMode="None">
+                <CollectionView.EmptyView>
+                    <Label Text="Henüz mesaj veya dosya paylaşımı yok."
+                           TextColor="#8B92AA" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" Padding="20" />
+                </CollectionView.EmptyView>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate>
+                        <Border Stroke="#3A3A48" StrokeShape="RoundRectangle 8" BackgroundColor="{Binding CardBg}" Padding="10,8" Margin="0,0,0,6">
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="{Binding Header}" FontSize="11" FontAttributes="Bold" TextColor="{Binding HeaderColor}" />
+                                <Label Text="{Binding Body}" FontSize="14" TextColor="#F0F0F5" />
+                                <Label Text="{Binding StatusText}" IsVisible="{Binding HasStatus}" FontSize="12" TextColor="#CBD5E1" />
+                                <HorizontalStackLayout Spacing="8" IsVisible="{Binding HasFileActions}">
+                                    <Button Text="Kabul Et" IsVisible="{Binding CanAccept}" Clicked="OnAcceptFileClicked"
+                                            CommandParameter="{Binding TransferId}" BackgroundColor="#16A34A" TextColor="White" FontSize="12" Padding="10,4" CornerRadius="6" />
+                                    <Button Text="Reddet" IsVisible="{Binding CanAccept}" Clicked="OnRejectFileClicked"
+                                            CommandParameter="{Binding TransferId}" BackgroundColor="#B91C1C" TextColor="White" FontSize="12" Padding="10,4" CornerRadius="6" />
+                                    <Button Text="Paylaş / Aç" IsVisible="{Binding CanOpen}" Clicked="OnShareFileClicked"
+                                            CommandParameter="{Binding SavedFilePath}" BackgroundColor="#3B82F6" TextColor="White" FontSize="12" Padding="10,4" CornerRadius="6" />
+                                </HorizontalStackLayout>
+                            </VerticalStackLayout>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+
+            <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                <Button Text="Dosya" Clicked="OnSendFileClicked" BackgroundColor="#343646" TextColor="White" FontSize="12" Padding="12,6" CornerRadius="8" />
+                <Entry Grid.Column="1" x:Name="TxtMessage" Placeholder="Mesaj yazın..." Completed="OnSendTextClicked"
+                       BackgroundColor="#24242F" TextColor="White" />
+                <Button Grid.Column="2" Text="Gönder" Clicked="OnSendTextClicked" BackgroundColor="#3B82F6" TextColor="White" FontSize="12" Padding="12,6" CornerRadius="8" />
+            </Grid>
+        </Grid>
+
+        <!-- Push to Talk Button -->
+        <Button Grid.Row="4"
+                x:Name="BtnPtt"
+                Text="BAS VE KONUŞ"
+                Pressed="OnPttPressed"
+                Released="OnPttReleased"
+                BackgroundColor="#2E2E3A"
+                TextColor="White"
+                FontSize="17"
+                FontAttributes="Bold"
+                HeightRequest="76"
+                CornerRadius="12" />
+    </Grid>
+</ContentPage>

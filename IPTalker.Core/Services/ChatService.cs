@@ -17,7 +17,7 @@ public sealed class ChatService : IDisposable
 
     private static readonly JsonSerializerOptions JsonOptions = new();
 
-    private readonly AudioStreamService _audio;
+    private readonly IPacketTransport _audio;
     private readonly NetworkDiscoveryService _discovery;
     private readonly string _historyPath;
     private readonly object _listSync = new();
@@ -47,7 +47,7 @@ public sealed class ChatService : IDisposable
         public Guid MessageId { get; set; }
     }
 
-    public ChatService(string dataDirectory, AudioStreamService audio, NetworkDiscoveryService discovery)
+    public ChatService(string dataDirectory, IPacketTransport audio, NetworkDiscoveryService discovery)
     {
         Directory.CreateDirectory(dataDirectory);
         _historyPath = Path.Combine(dataDirectory, "messages.jsonl");
@@ -278,7 +278,7 @@ public sealed class ChatService : IDisposable
             _audio.SendControlPacketToEndPoint(
                 AudioPacketType.TextAck,
                 ackPayload,
-                new IPEndPoint(remoteEndPoint.Address, AudioStreamService.AudioPort),
+                new IPEndPoint(remoteEndPoint.Address, _audio.AudioPort),
                 senderId,
                 isRelayed: false);
         }

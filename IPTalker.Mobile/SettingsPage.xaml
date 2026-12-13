@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="IPTalker.Mobile.SettingsPage"
+             Title="IPTalker Ayarları"
+             BackgroundColor="#1A1A21">
+
+    <ScrollView Padding="18">
+        <VerticalStackLayout Spacing="14">
+            <Label Text="Genel" FontSize="15" FontAttributes="Bold" TextColor="#93C5FD" />
+
+            <Label Text="Görünen Ad" FontSize="13" TextColor="#A5ABC2" />
+            <Entry x:Name="TxtDisplayName" Placeholder="Cihaz adı" BackgroundColor="#24242F" TextColor="#F0F0F5" />
+
+            <BoxView HeightRequest="1" Color="#3A3A48" Margin="0,6" />
+
+            <Label Text="Güvenlik (Opsiyonel AES-GCM Şifreleme)" FontSize="15" FontAttributes="Bold" TextColor="#93C5FD" />
+            <Label Text="Oda / Ekip Şifresi" FontSize="13" TextColor="#A5ABC2" />
+            <Entry x:Name="TxtRoomSecret" IsPassword="True" Placeholder="Boş bırakılırsa şifresiz açık mod"
+                   BackgroundColor="#24242F" TextColor="#F0F0F5" />
+
+            <BoxView HeightRequest="1" Color="#3A3A48" Margin="0,6" />
+
+            <Label Text="Çift Ağ Köprü (Hub) Bağlantısı" FontSize="15" FontAttributes="Bold" TextColor="#93C5FD" />
+            <Label Text="Köprü (Hub) IP Adresi" FontSize="13" TextColor="#A5ABC2" />
+            <Entry x:Name="TxtHubIp" Keyboard="Url" Placeholder="Örn: 192.168.1.10"
+                   BackgroundColor="#24242F" TextColor="#F0F0F5" />
+            <Label Text="iOS cihazlarda veya farklı alt ağlarda (192.168.3.x ↔ 192.168.1.x) Windows bilgisayarınızdaki Köprü (Hub) IP adresini buraya yazmanız önerilir."
+                   FontSize="12" TextColor="#94A3B8" />
+
+            <Button Text="Kaydet"
+                    Clicked="OnSaveClicked"
+                    BackgroundColor="#3B82F6"
+                    TextColor="White"
+                    FontAttributes="Bold"
+                    HeightRequest="46"
+                    CornerRadius="8"
+                    Margin="0,12,0,0" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

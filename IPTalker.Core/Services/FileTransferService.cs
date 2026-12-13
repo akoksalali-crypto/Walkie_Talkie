@@ -86,7 +86,7 @@ public sealed class FileTransferService : IDisposable
     }
 
     private readonly AudioCrypto _crypto;
-    private readonly AudioStreamService _audio;
+    private readonly IPacketTransport _audio;
     private readonly NetworkDiscoveryService _discovery;
     private readonly ChatService _chat;
 
@@ -111,17 +111,25 @@ public sealed class FileTransferService : IDisposable
 
     public FileTransferService(
         AudioCrypto crypto,
-        AudioStreamService audio,
+        IPacketTransport audio,
         NetworkDiscoveryService discovery,
-        ChatService chat)
+        ChatService chat,
+        string? downloadDirectory = null)
     {
         _crypto = crypto;
         _audio = audio;
         _discovery = discovery;
         _chat = chat;
 
-        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        DownloadDirectory = Path.Combine(userProfile, "Downloads", "IPTalker");
+        if (!string.IsNullOrWhiteSpace(downloadDirectory))
+        {
+            DownloadDirectory = downloadDirectory;
+        }
+        else
+        {
+            var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            DownloadDirectory = Path.Combine(userProfile, "Downloads", "IPTalker");
+        }
         Directory.CreateDirectory(DownloadDirectory);
 
         _audio.ControlPacketReceived += OnControlPacketReceived;
@@ -373,7 +381,7 @@ public sealed class FileTransferService : IDisposable
             _audio.SendControlPacketToEndPoint(
                 AudioPacketType.FileResponse,
                 payload,
-                new IPEndPoint(ip, AudioStreamService.AudioPort),
+                new IPEndPoint(ip, _audio.AudioPort),
                 transfer.SenderId,
                 transfer.UseRelay);
         }

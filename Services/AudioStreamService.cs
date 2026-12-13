@@ -11,9 +11,10 @@ namespace IPTalker.Services;
 /// Handles low-latency 16kHz 16-bit Mono PCM capture, multi-speaker mixing playback,
 /// Roger Beep synthesis, AES-GCM encryption, and Hub audio relaying on UDP 5001.
 /// </summary>
-public sealed class AudioStreamService : IDisposable
+public sealed class AudioStreamService : IPacketTransport, IDisposable
 {
     public const int AudioPort = 5001;
+    int IPacketTransport.AudioPort => AudioPort;
     public const int SampleRate = 16000;
     public const int BitsPerSample = 16;
     public const int Channels = 1;
