@@ -26,12 +26,12 @@ jobs:
         run: dotnet workload install maui-ios
 
       - name: Restore dependencies
-        run: dotnet restore IPTalker.Mobile/IPTalker.Mobile.csproj -p:TargetFrameworks=net10.0-ios
+        run: dotnet restore IPTalker.Mobile/IPTalker.Mobile.csproj -p:MobileTargetFrameworks=net10.0-ios
 
       - name: Build unsigned iOS app bundle
         run: |
           dotnet build IPTalker.Mobile/IPTalker.Mobile.csproj \
-            -p:TargetFrameworks=net10.0-ios \
+            -p:MobileTargetFrameworks=net10.0-ios \
             -f net10.0-ios \
             -c Release \
             -r ios-arm64 \
@@ -74,12 +74,12 @@ jobs:
         run: dotnet workload install maui-android
 
       - name: Restore dependencies
-        run: dotnet restore IPTalker.Mobile/IPTalker.Mobile.csproj -p:TargetFrameworks=net10.0-android
+        run: dotnet restore IPTalker.Mobile/IPTalker.Mobile.csproj -p:MobileTargetFrameworks=net10.0-android
 
       - name: Publish Android APK
         run: |
           dotnet publish IPTalker.Mobile/IPTalker.Mobile.csproj \
-            -p:TargetFrameworks=net10.0-android \
+            -p:MobileTargetFrameworks=net10.0-android \
             -f net10.0-android \
             -c Release \
             -p:AndroidPackageFormat=apk \
